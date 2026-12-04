@@ -25,7 +25,7 @@ export class AudioStreamSocket extends MediaSocket {
         this.socket.removeListener("syncedAudio");
 
         this.socket.on("syncedAudio", async (audioPacket: AudioPacket) => {
-            logger.info("syncing!", this.lastChunkPage);
+            logger.info("syncing audio!", this.lastChunkPage);
             this.isFetching = false;
             if (!audioPacket) return;
 

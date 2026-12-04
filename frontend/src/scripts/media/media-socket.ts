@@ -17,7 +17,7 @@ export abstract class MediaSocket {
     #onFileEnd?: () => void;
     #onReset?: () => void;
 
-    #fetchTimer: NodeJS.Timeout;
+    #fetchTimer: number;
 
     constructor(
         socket: Socket,
@@ -63,13 +63,14 @@ export abstract class MediaSocket {
 
     start() {
         this.fetchCurrent();
-        clearTimeout(this.#fetchTimer);
-        this.#fetchTimer = setInterval(async () => {
+        window.clearInterval(this.#fetchTimer);
+        this.#fetchTimer = window.setInterval(async () => {
             if (
                 this.bufferHealthManager.getCurrentPlayPosition() <
                 this.bufferHealthManager.getLatestServerTime() -
                     config.MaxOutOfSync
             ) {
+                window.clearInterval(this.#fetchTimer);
                 this.reset();
                 this.start();
             }
@@ -78,11 +79,10 @@ export abstract class MediaSocket {
     }
 
     stop() {
-        clearTimeout(this.#fetchTimer);
+        window.clearInterval(this.#fetchTimer);
     }
 
     reset() {
-        clearTimeout(this.#fetchTimer);
         this.isFetching = false;
         this.lastChunkPage = 0;
         this.bufferHealthManager.reset();

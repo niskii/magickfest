@@ -258,8 +258,9 @@ async function renderAnimationFrame(): Promise<void> {
             currentTime: currentTime() * 1e3,
         });
         renderer.draw(frame);
-        frame.close();
     }
+
+    frame.close();
 
     // Immediately schedule rendering of the next frame
     setTimeout(renderAnimationFrame, 0);

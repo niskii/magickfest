@@ -36,6 +36,7 @@ export class AudioStreamPlayer {
             this.#decode.bind(this),
         );
         stream.setOnFileEndCallback(this.#flush.bind(this));
+        stream.setOnResetCallback(this.#flush.bind(this));
         this.#stream = stream;
 
         this.reset();
