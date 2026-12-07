@@ -14,7 +14,6 @@
         "bson": "^7.3.4",
         "dotenv": "^18.0.1",
         "ogg-opus-decoder": "^1.7.5",
-        "shared": "file:../shared",
         "socket.io-client": "^4.8.3",
         "socket.io-stream": "^0.9.1",
         "vite-plugin-node-polyfills": "^0.28.0",
@@ -44,10 +43,11 @@
         "@vue/tsconfig": "^0.9.1",
         "mediabunny": "^1.65.2",
         "prettier": "^3.9.8",
+        "shared": "file:../shared",
         "tslog": "^5.2.0",
         "typescript": "^5.9.3",
         "vite": "^8.3.3",
         "vue-tsc": "^3.3.11"
     },
-    "packageManager": "yarn@4.18.0"
+    "packageManager": "yarn@4.19.0"
 }

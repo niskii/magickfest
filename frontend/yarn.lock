@@ -2181,8 +2181,8 @@ __metadata:
 
 "shared@file:../shared::locator=frontend%40workspace%3A.":
   version: 0.0.0
-  resolution: "shared@file:../shared#../shared::hash=eb7549&locator=frontend%40workspace%3A."
-  checksum: 10c0/bbb5df593390881db8f2ddc35642441ff88f6c1f44cd4c42ec3639ddc323e3befa9ec8b24122e4e1db061bedee998d2137b1eede6d5d1f3bea4ded0ae0b98e3c
+  resolution: "shared@file:../shared#../shared::hash=9fce0f&locator=frontend%40workspace%3A."
+  checksum: 10c0/170581658f8562bae3d6b2ea58473a8818aed8020190a115bd909d6a337634abfe49aeb22b585a6930ff92631ac110add9def4769d06f20dd3b6d901b6c658c5
   languageName: node
   linkType: hard
 
