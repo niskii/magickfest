@@ -1,7 +1,5 @@
-/*
-Improved film grain created by noby in 2019-11-28
-https://www.shadertoy.com/view/3sGSWV
-*/
+//Improved film grain created by noby in 2019-11-28
+//https://www.shadertoy.com/view/3sGSWV
 
 precision mediump float;
 
@@ -42,6 +40,10 @@ float grain_source(vec3 x, float strength, float pitch){
     return mix(1.0, 0.5 + total, strength);
 }
 
+vec3 blendScreen(vec3 base, vec3 blend) {
+    return 1.0 - (1.0 - base) * (1.0 - blend);
+}
+
 void main(void) {
 
     float t = uTime;
@@ -63,8 +65,9 @@ void main(void) {
     color_grain = mix(vec3(dot(color_grain, vec3(0.2126, 0.7152, 0.0722))), color_grain, color_level);
     grain = color_grain;
 
-    const float grain_lift_ratio = 0.2;
-    color = max(mix(color*grain, color+(grain-1.0), grain_lift_ratio), 0.0);
+    const float grain_lift_ratio = 0.5;
+    color = mix(color, blendScreen(color - 0.2, grain - 0.8), 0.8);
+    color = color - (grain - 1.0);
 
     gl_FragColor.rgb = color;
 }
