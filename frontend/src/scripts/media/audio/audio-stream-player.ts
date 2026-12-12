@@ -1,26 +1,32 @@
-import { Bitrate } from "shared/types/audio-transfer";
 import { Socket } from "socket.io-client";
-import logger from "../../../logger";
-import { AudioStreamSocket } from "./audio-stream-socket";
-import type { ChanneledAudioBuffer } from "./AudioTypes";
+import { shallowRef, type ShallowRef } from "vue";
+
 import * as decoder from "./decoder-service";
+
+import { Bitrate } from "shared/types/audio-transfer";
+import logger from "../../../logger";
 import {
     AudioTimeContext,
     BufferHealthManager,
 } from "../buffer-health-manager";
+import type { ChanneledAudioBuffer } from "./AudioTypes";
+import { AudioStreamSocket } from "./audio-stream-socket";
 
 export class AudioStreamPlayer {
-    #stream: AudioStreamSocket;
-    #sessionId: number; // used to prevent race conditions between cancel/starts
     #audioCtx: AudioContext; // Created/Closed when this player starts/stops audio
-    #audioSrcNodes: Array<AudioBufferSourceNode>; // Used to fix Safari Bug https://github.com/AnthumChris/fetch-stream-audio/issues/1
+    #analyzer: ShallowRef<AnalyserNode> = shallowRef(null);
     #gainNode: GainNode;
+
+    #stream: AudioStreamSocket;
     #bufferHealthManager: BufferHealthManager;
-    #flushTimeoutId: NodeJS.Timeout;
     #bitrate: Bitrate;
-    #volume: number;
-    #analyzer: AnalyserNode;
+
+    #decoderLoaded: boolean = false;
+    #flushTimeoutId: NodeJS.Timeout;
+    #sessionId: number; // used to prevent race conditions between cancel/starts
+
     #paused: boolean;
+    #volume: number;
 
     constructor(socket: Socket, bitrate: Bitrate, volume: number) {
         decoder.handlers.onDecode = this.#onDecode.bind(this);
@@ -36,77 +42,60 @@ export class AudioStreamPlayer {
             this.#decode.bind(this),
         );
         stream.setOnFileEndCallback(this.#flush.bind(this));
-        stream.setOnResetCallback(this.#flush.bind(this));
+        stream.setOnResetCallback(this.#clearAudio.bind(this));
         this.#stream = stream;
-
-        this.reset();
     }
 
-    async loadDecoder() {
-        await decoder.load();
-    }
-
-    setBitrate(bitrate: Bitrate) {
-        this.#bitrate = bitrate;
-        if (this.#stream) this.#stream.setBitrate(bitrate);
-    }
-
-    setVolume(volume: number) {
-        this.#volume = volume;
-        if (this.#audioCtx !== null) this.#gainNode.gain.value = volume ** 1.5;
-    }
-
-    getAnalyzer() {
+    getAnalyzerReference() {
         return this.#analyzer;
     }
 
-    reset() {
+    getAudioLatency() {
+        if (!this.#audioCtx) return 0.0;
+        return this.#audioCtx.outputLatency;
+    }
+
+    getCurrentPlayPosition() {
+        return this.#bufferHealthManager.getCurrentPlayPosition();
+    }
+
+    getDownloadedAudioTime() {
+        return this.#bufferHealthManager.getDownloadedDuration();
+    }
+
+    getServerDelay() {
+        return this.#bufferHealthManager.getDelay();
+    }
+
+    getTotalDuration() {
+        return this.#bufferHealthManager.getTotalDuration();
+    }
+
+    async start() {
+        await this.#loadDecoder();
+        this.#sessionId = performance.now();
+        if (this.#audioCtx === null) {
+            this.#createAudioContext();
+            this.#bufferHealthManager.setMediaContext(
+                new AudioTimeContext(this.#audioCtx),
+            );
+        }
+
+        this.#stream.syncToStream();
+    }
+
+    async reset() {
+        await this.#clearAudio();
         this.#stream.reset();
-        this.#bufferHealthManager.reset();
-        decoder.clear();
-
-        if (this.#sessionId) {
-            performance.clearMarks(this.downloadMarkKey);
-        }
-
-        this.#sessionId = null;
-        if (this.#audioCtx) {
-            this.#audioCtx.suspend();
-            this.#audioCtx.close();
-        }
-        this.#audioCtx = null;
-        this.#audioSrcNodes = [];
     }
 
     close() {
-        this.#stream.reset();
+        this.#stream.close();
         this.#stream = null;
 
-        if (this.#audioCtx) {
-            this.#audioCtx.suspend();
+        if (this.#audioCtx && this.#audioCtx.state != "closed") {
             this.#audioCtx.close();
         }
-
-        for (const node of this.#audioSrcNodes) {
-            node.disconnect;
-            node.onended = null;
-            node.stop();
-        }
-    }
-
-    start() {
-        this.#sessionId = performance.now();
-        performance.mark(this.downloadMarkKey);
-        this.#audioCtx = new window.AudioContext();
-        this.#gainNode = this.#audioCtx.createGain();
-        this.#analyzer = this.#audioCtx.createAnalyser();
-        this.#gainNode.gain.value = this.#volume ** 1.5;
-        this.#audioCtx.suspend();
-
-        this.#bufferHealthManager.setMediaContext(
-            new AudioTimeContext(this.#audioCtx),
-        );
-        this.#stream.start();
     }
 
     pause() {
@@ -123,49 +112,69 @@ export class AudioStreamPlayer {
         }
     }
 
-    getCurrentPlayPosition() {
-        return this.#bufferHealthManager.getCurrentPlayPosition();
+    setBitrate(bitrate: Bitrate) {
+        this.#bitrate = bitrate;
+        if (this.#stream) this.#stream.setBitrate(bitrate);
     }
 
-    getTotalDuration() {
-        return this.#bufferHealthManager.getTotalDuration();
+    setVolume(volume: number) {
+        this.#volume = volume;
+        if (this.#audioCtx !== null && this.#gainNode)
+            this.#gainNode.gain.value = volume ** 1.5;
     }
 
-    getDownloadedAudioTime() {
-        return this.#bufferHealthManager.getDownloadedDuration();
+    async #clearAudio() {
+        await decoder.clear();
+
+        if (this.#audioCtx && this.#audioCtx.state != "closed") {
+            await this.#audioCtx.close();
+        }
+
+        this.#audioCtx = null;
+
+        this.#sessionId = performance.now();
+        await this.#createAudioContext();
+
+        this.#bufferHealthManager.setMediaContext(
+            new AudioTimeContext(this.#audioCtx),
+        );
     }
 
-    getServerDelay() {
-        return this.#bufferHealthManager.getDelay();
+    async #createAudioContext() {
+        this.#audioCtx = new window.AudioContext();
+        this.#gainNode = this.#audioCtx.createGain();
+        this.#analyzer.value = this.#audioCtx.createAnalyser();
+        this.#gainNode.gain.value = this.#volume ** 1.5;
+        await this.#audioCtx.suspend();
+    }
+
+    async #loadDecoder() {
+        if (!this.#decoderLoaded) await decoder.load();
+    }
+
+    async #decode(buffer: Uint8Array<ArrayBufferLike>) {
+        if (!this.#paused && this.#audioCtx.state == "suspended") {
+            await this.#audioCtx.resume();
+        }
+        decoder.decodeAudio(buffer, this.#sessionId);
+        clearTimeout(this.#flushTimeoutId);
+    }
+
+    // prevent race condition by checking sessionId
+    #onDecode(event: { decoded: ChanneledAudioBuffer; sessionId: number }) {
+        if (event.decoded.channelData) {
+            if (!(this.#sessionId && this.#sessionId === event.sessionId)) {
+                logger.warn("race condition detected for closed session");
+                return;
+            }
+            this.#schedulePlayback(event.decoded);
+        }
     }
 
     #flush() {
         this.#flushTimeoutId = setTimeout(() => {
             decoder.flushAudio();
         }, 100);
-    }
-
-    #decode(buffer: Uint8Array<ArrayBufferLike>) {
-        decoder.decodeAudio(buffer, this.#sessionId);
-        clearTimeout(this.#flushTimeoutId);
-    }
-
-    // prevent race condition by checking sessionId
-    #onDecode(event: any) {
-        if (event.decoded.channelData) {
-            if (!(this.#sessionId && this.#sessionId === event.sessionId)) {
-                logger.warn("race condition detected for closed session");
-                return;
-            }
-            if (!this.#paused) {
-                this.#audioCtx.resume();
-            }
-            this.#schedulePlayback(event.decoded);
-        }
-    }
-
-    get downloadMarkKey() {
-        return `download-start-${this.#sessionId}`;
     }
 
     #schedulePlayback(buffer: ChanneledAudioBuffer) {
@@ -177,8 +186,6 @@ export class AudioStreamPlayer {
             );
 
         audioSrc.onended = () => {
-            this.#audioSrcNodes.shift();
-
             if (
                 this.#audioCtx.currentTime >
                 this.#bufferHealthManager.getStartedAt() +
@@ -188,19 +195,8 @@ export class AudioStreamPlayer {
             }
         };
 
-        // adding also ensures onended callback is fired in Safari
-        this.#audioSrcNodes.push(audioSrc);
-
-        // Use performant copyToChannel() if browser supports it
         for (let c = 0; c < buffer.numberOfChannels; c++) {
-            if (audioBuffer.copyToChannel) {
-                audioBuffer.copyToChannel(buffer.channelData[c], c);
-            } else {
-                const toChannel = audioBuffer.getChannelData(c);
-                for (let i = 0; i < buffer.channelData[c].byteLength; i++) {
-                    toChannel[i] = buffer.channelData[c][i];
-                }
-            }
+            audioBuffer.copyToChannel(buffer.channelData[c], c);
         }
 
         let startDelay = 0;
@@ -227,9 +223,8 @@ export class AudioStreamPlayer {
 
         audioSrc.buffer = audioBuffer;
         audioSrc.connect(this.#gainNode);
-        this.#gainNode.connect(this.#analyzer);
+        this.#gainNode.connect(this.#analyzer.value);
         this.#gainNode.connect(this.#audioCtx.destination);
-        // audioSrc.connect(this.#audioCtx.destination);
 
         const startAt = Math.max(
             this.#audioCtx.currentTime,

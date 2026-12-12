@@ -1,8 +1,7 @@
 //Improved film grain created by noby in 2019-11-28
 //https://www.shadertoy.com/view/3sGSWV
 
-precision mediump float;
-
+precision highp float;
 varying highp vec2 uv;
 
 uniform float uTime;

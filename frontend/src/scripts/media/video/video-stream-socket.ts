@@ -1,13 +1,11 @@
-import type { Socket } from "socket.io-client";
-import type { BufferHealthManager } from "../buffer-health-manager";
-import { ReadCode } from "shared/types/read-codes";
-import logger from "../../../logger";
 import { Bitrate, type VideoPacket } from "shared/types/audio-transfer";
+import { ReadCode } from "shared/types/read-codes";
+import type { Socket } from "socket.io-client";
+import logger from "../../../logger";
+import type { BufferHealthManager } from "../buffer-health-manager";
 import { MediaSocket } from "../media-socket";
 
 export class VideoStreamSocket extends MediaSocket {
-    isFetching = false;
-
     constructor(
         socket: Socket,
         bufferHealthManager: BufferHealthManager,
@@ -19,11 +17,11 @@ export class VideoStreamSocket extends MediaSocket {
     }
 
     setupListeners() {
-        this.socket.removeListener("syncedVideo");
-        this.socket.removeListener("nextVideoChunk");
+        this.removeListeners();
 
         this.socket.on("syncedVideo", async (videoPacket: VideoPacket) => {
             this.isFetching = false;
+            this.isSyncing = false;
             if (!videoPacket) return;
 
             logger.info("synced to video stream");
@@ -40,15 +38,20 @@ export class VideoStreamSocket extends MediaSocket {
             this.isFetching = false;
             if (!videoPacket) return;
 
-            this.logDelay(videoPacket.ServerTime);
-
             this.updateBufferHealth(videoPacket);
             this.bufferHealthManager.addTotalTimeScheduled(
                 videoPacket.PacketDuration,
             );
 
             this.handleChunk(videoPacket);
+            this.checkResync(videoPacket.ServerTime);
+            this.logDelay(videoPacket.ServerTime);
         });
+    }
+
+    override removeListeners() {
+        this.socket.removeListener("syncedVideo");
+        this.socket.removeListener("nextVideoChunk");
     }
 
     override fetchCurrent() {
@@ -74,7 +77,7 @@ export class VideoStreamSocket extends MediaSocket {
             (response: { status: ReadCode }) => {
                 if (response.status == ReadCode.EOF) {
                     logger.info("end of file!");
-                    this.stop();
+                    this.stopFetchInterval();
                     this.callOnFileEnd();
                     return;
                 }

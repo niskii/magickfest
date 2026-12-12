@@ -10,6 +10,7 @@ export const socket = io({
             authorization: `Bearer ${bootstrap.auth?.access_token}`,
         });
     },
+    transports: ["websocket", "polling"],
     withCredentials: true,
     autoConnect: false,
     timeout: 20000,

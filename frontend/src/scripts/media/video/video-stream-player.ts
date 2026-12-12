@@ -1,4 +1,5 @@
 import type { Socket } from "socket.io-client";
+import logger from "../../../logger";
 import {
     BufferHealthManager,
     VideoTimeContext,
@@ -6,7 +7,6 @@ import {
 import { VideoContext } from "./video-context";
 import WorkerDecoder from "./video-decoder?worker";
 import { VideoStreamSocket } from "./video-stream-socket";
-import logger from "../../../logger";
 
 export class VideoStreamPlayer {
     #videoContext: VideoContext;
@@ -39,14 +39,14 @@ export class VideoStreamPlayer {
         this.#stream.setOnResetCallback(this.onReset.bind(this));
     }
 
-    onReset() {
+    async onReset() {
         logger.info("resetting the video decoder!");
         this.#decoder.postMessage({ action: "reset" });
         this.#videoContext.currentTimestamp = 0;
     }
 
     start() {
-        this.#stream.start();
+        this.#stream.syncToStream();
     }
 
     reset() {
@@ -54,7 +54,7 @@ export class VideoStreamPlayer {
     }
 
     stop() {
-        this.#stream.stop();
+        this.#stream.stopFetchInterval();
     }
 
     pause() {

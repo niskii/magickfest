@@ -21,12 +21,12 @@ export class AudioStreamSocket extends MediaSocket {
     }
 
     setupListeners() {
-        this.socket.removeListener("nextAudioChunk");
-        this.socket.removeListener("syncedAudio");
+        this.removeListeners();
 
         this.socket.on("syncedAudio", async (audioPacket: AudioPacket) => {
             logger.info("syncing audio!", this.lastChunkPage);
             this.isFetching = false;
+            this.isSyncing = false;
             if (!audioPacket) return;
 
             this.initializeBufferHealth(audioPacket);
@@ -37,10 +37,16 @@ export class AudioStreamSocket extends MediaSocket {
             this.isFetching = false;
             if (!audioPacket) return;
 
-            this.logDelay(audioPacket.ServerTime);
             this.updateBufferHealth(audioPacket);
             this.handleChunk(audioPacket);
+            this.logDelay(audioPacket.ServerTime);
+            this.checkResync(audioPacket.ServerTime);
         });
+    }
+
+    removeListeners() {
+        this.socket.removeListener("nextAudioChunk");
+        this.socket.removeListener("syncedAudio");
     }
 
     setBitrate(bitrate: Bitrate) {
@@ -78,7 +84,7 @@ export class AudioStreamSocket extends MediaSocket {
             },
             (response: { status: ReadCode }) => {
                 if (response.status == ReadCode.EOF) {
-                    this.stop();
+                    this.stopFetchInterval();
                     this.callOnFileEnd();
                     return;
                 }

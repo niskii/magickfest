@@ -83,8 +83,7 @@ export class BufferHealthManager {
         this.#latestServerTime = serverTime;
         this.#startPosition = timestamp;
         this.#totalDuration = totalDuration;
-
-        this.#delay = timestamp - serverTime - this.getCurrentTime();
+        this.#delay = timestamp - serverTime; //TODO: might need corrections
     }
 
     /**
@@ -136,6 +135,10 @@ export class BufferHealthManager {
      */
     getStartedAt() {
         return this.#startedAt;
+    }
+
+    getStartPosition() {
+        return this.#startPosition;
     }
 
     /**

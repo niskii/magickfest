@@ -33,7 +33,10 @@ async function load() {
 
 // Let me note this handler was written by copilot. Couldn't find anything about handlers online at the moment.
 export const handlers: {
-    onDecode: (event: any) => void;
+    onDecode: (event: {
+        decoded: ChanneledAudioBuffer;
+        sessionId: number;
+    }) => void;
 } = {
     onDecode: (_event: any) => {},
 };

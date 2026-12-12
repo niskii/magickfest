@@ -1,6 +1,4 @@
-import { PlaybackState } from "shared/types/player-state";
 import { watch, type ShallowRef } from "vue";
-import { playerState } from "./socket/manager";
 import * as storage from "./stored-references";
 
 export default (audioStreamPlayer: ShallowRef, visualiserRef: ShallowRef) => {
@@ -66,15 +64,5 @@ export default (audioStreamPlayer: ShallowRef, visualiserRef: ShallowRef) => {
             "visualiserOn",
             storage.visualiserOn.value.toString(),
         );
-
-        if (
-            storage.visualiserOn.value &&
-            playerState.value &&
-            playerState.value.state == PlaybackState.Running
-        ) {
-            visualiserRef.value.resume();
-        } else {
-            visualiserRef.value.pause();
-        }
     });
 };

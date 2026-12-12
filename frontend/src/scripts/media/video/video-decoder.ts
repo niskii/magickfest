@@ -1,7 +1,7 @@
 import { BSON } from "bson";
 import type { EncodedPacket } from "mediabunny";
-import { WebGLRenderer } from "./webgl-renderer";
 import { CircularBuffer } from "../../circular-buffer";
+import { WebGLRenderer } from "./webgl-renderer";
 
 const videoDecoder = new VideoDecoder({
     error: error,
@@ -11,9 +11,7 @@ const videoDecoder = new VideoDecoder({
 });
 
 videoDecoder.configure({
-    codec: "av01.0.05M.08",
-    hardwareAcceleration: "prefer-hardware",
-    optimizeForLatency: true,
+    codec: "av01.0.15H.08",
 });
 
 let renderer: WebGLRenderer = null;
@@ -107,6 +105,9 @@ function pause(): void {
 function reset() {
     videoDecoder.flush();
 
+    while (!pendingFrames.isEmpty()) {
+        pendingFrames.dequeue().close();
+    }
     pendingFrames.clear();
     pendingEncodedPackets.clear();
     isNeedingKeyFrame = true;

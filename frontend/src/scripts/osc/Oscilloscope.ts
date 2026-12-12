@@ -1,9 +1,9 @@
-import type { ShallowRef } from "vue";
+import { type ShallowRef } from "vue";
 
 export class Oscilloscope {
     #canvascontext: CanvasRenderingContext2D;
     #canvas: ShallowRef<HTMLCanvasElement>;
-    #analyser: AnalyserNode;
+    #analyser: ShallowRef<AnalyserNode>;
 
     #bufferLength = 0;
     #dataArray: Uint8Array<ArrayBuffer>;
@@ -14,7 +14,7 @@ export class Oscilloscope {
 
     constructor(
         canvas: ShallowRef<HTMLCanvasElement>,
-        analyser?: AnalyserNode,
+        analyser?: ShallowRef<AnalyserNode>,
         fftSize?: number,
     ) {
         this.#canvas = canvas;
@@ -25,23 +25,23 @@ export class Oscilloscope {
         if (analyser) this.setAnalyzer(analyser, fftSize);
     }
 
-    setAnalyzer(analyser: AnalyserNode, fftSize?: number) {
+    setAnalyzer(analyser: ShallowRef<AnalyserNode>, fftSize?: number) {
         this.#analyser = analyser;
         this.setfftSize(fftSize);
     }
 
     setfftSize(fftSize: number) {
-        if (this.#analyser === undefined) return;
+        if (this.#analyser.value === null) return;
         const powered = Math.min(Math.max(32, Math.pow(2, fftSize)), 32768);
 
-        this.#analyser.fftSize = powered;
-        this.#bufferLength = this.#analyser.frequencyBinCount;
+        this.#analyser.value.fftSize = powered;
+        this.#bufferLength = this.#analyser.value.frequencyBinCount;
         this.#dataArray = new Uint8Array(this.#bufferLength);
-        this.#analyser.getByteTimeDomainData(this.#dataArray);
+        this.#analyser.value.getByteTimeDomainData(this.#dataArray);
     }
 
     draw() {
-        this.#analyser.getByteTimeDomainData(this.#dataArray);
+        this.#analyser.value.getByteTimeDomainData(this.#dataArray);
 
         this.#canvascontext.fillStyle = this.backgroundColor;
         this.#canvascontext.clearRect(

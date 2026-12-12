@@ -9,13 +9,17 @@ export abstract class MediaSocket {
     protected bufferHealthManager: BufferHealthManager;
     protected lastChunkPage: number = 0;
     protected isFetching = false;
+    protected needsSync = false;
+    protected isSyncing = false;
 
     protected abstract fetchCurrent(): void;
     protected abstract fetchNext(): void;
 
+    protected abstract removeListeners(): void;
+
     protected onOutput: (buffer: Uint8Array<ArrayBufferLike>) => void;
     #onFileEnd?: () => void;
-    #onReset?: () => void;
+    #onReset?: () => Promise<void>;
 
     #fetchTimer: number;
 
@@ -41,7 +45,7 @@ export abstract class MediaSocket {
      * Setter for the function to call when the instance is reset.
      * @param callback function to call
      */
-    setOnResetCallback(callback: () => void) {
+    setOnResetCallback(callback: () => Promise<void>) {
         this.#onReset = callback;
     }
 
@@ -61,32 +65,50 @@ export abstract class MediaSocket {
         this.bufferHealthManager.setLatestServerTime(mediaPacket.ServerTime);
     }
 
-    start() {
+    protected checkResync(currentServerTime: number) {
+        if (
+            this.bufferHealthManager.getCurrentPlayPosition() <
+            currentServerTime - config.MaxOutOfSync
+        ) {
+            this.needsSync = true;
+        }
+    }
+
+    syncToStream() {
+        this.reset();
+
+        this.isSyncing = true;
         this.fetchCurrent();
-        window.clearInterval(this.#fetchTimer);
+
+        this.stopFetchInterval();
         this.#fetchTimer = window.setInterval(async () => {
-            if (
-                this.bufferHealthManager.getCurrentPlayPosition() <
-                this.bufferHealthManager.getLatestServerTime() -
-                    config.MaxOutOfSync
-            ) {
-                window.clearInterval(this.#fetchTimer);
-                this.reset();
-                this.start();
+            if (!this.isSyncing && this.needsSync) {
+                if (this.#onReset) await this.#onReset();
+                this.syncToStream();
+
+                return;
             }
+
             if (this.bufferHealthManager.isBelowThreshold()) this.fetchNext();
         }, config.FetchInterval);
     }
 
-    stop() {
+    stopFetchInterval() {
         window.clearInterval(this.#fetchTimer);
     }
 
+    close() {
+        this.stopFetchInterval();
+        this.removeListeners();
+    }
+
     reset() {
+        this.stopFetchInterval();
+        this.needsSync = false;
+        this.isSyncing = false;
         this.isFetching = false;
         this.lastChunkPage = 0;
         this.bufferHealthManager.reset();
-        if (this.#onReset) this.#onReset();
     }
 
     /**
@@ -100,7 +122,12 @@ export abstract class MediaSocket {
 
     logDelay(serverTime: number) {
         logger.info(
+            "starting point",
+            this.bufferHealthManager.getStartPosition(),
+            "context time",
+            this.bufferHealthManager.getCurrentTime(),
             "Delay of:",
+            this.bufferHealthManager.getDelay(),
             (
                 serverTime - this.bufferHealthManager.getCurrentPlayPosition()
             ).toFixed(2),
