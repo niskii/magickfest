@@ -23,6 +23,7 @@ let pendingFrames: CircularBuffer<VideoFrame> = new CircularBuffer(30);
 
 let isNeedingKeyFrame: boolean;
 let frameUnderflow: boolean;
+let underflowLatch: boolean;
 let chunkUnderflow: boolean;
 let baseTime: number;
 let firstFrameTime: number;
@@ -32,7 +33,7 @@ let externalDelta: number;
 let paused: boolean;
 let pausedTimestamp: number;
 
-let isDisabled: boolean;
+let isIdle: boolean;
 
 // Message handler
 self.onmessage = (event: MessageEvent<any>) => {
@@ -46,14 +47,17 @@ self.onmessage = (event: MessageEvent<any>) => {
         case "reset":
             reset();
             break;
+        case "close":
+            close();
+            break;
         case "resume":
             resume();
             break;
         case "pause":
             pause();
             break;
-        case "setDisabled":
-            setDisabled(event.data.disabled);
+        case "setIdle":
+            setIdle(event.data.isIdle);
             break;
         case "buffer":
             enqueueChunk(event.data.chunks);
@@ -112,24 +116,30 @@ function reset() {
     pendingEncodedPackets.clear();
     isNeedingKeyFrame = true;
     frameUnderflow = true;
+    underflowLatch = false;
     chunkUnderflow = true;
     baseTime = 0;
     firstFrameTime = 0;
     externalDelta = 0;
 
-    isDisabled = false;
+    isIdle = false;
     paused = false;
     pausedTimestamp = 0;
 }
 
+function close() {
+    reset();
+    videoDecoder.close();
+}
+
 /**
  * Stops rendering while the current time is still updated.
- * @param disabled
+ * @param isIdle
  */
-function setDisabled(disabled: boolean) {
-    isDisabled = disabled;
+function setIdle(_isIdle: boolean) {
+    isIdle = _isIdle;
 
-    if (!disabled) setTimeout(handleChunk, 0);
+    if (!isIdle) setTimeout(handleChunk, 0);
 }
 
 /**
@@ -140,7 +150,6 @@ function enqueueChunk(chunks: Uint8Array<ArrayBufferLike>): void {
     const encodedpackets = BSON.deserialize(chunks).chunks as EncodedPacket[];
     encodedpackets.forEach((chunk) => {
         if (pendingEncodedPackets.isFull()) {
-            console.log("this happened!");
             pendingEncodedPackets.dequeue();
             isNeedingKeyFrame = true;
         }
@@ -157,7 +166,7 @@ function enqueueChunk(chunks: Uint8Array<ArrayBufferLike>): void {
  * all delta frames must be skipped before the next keyframe.
  */
 function handleChunk(): void {
-    if (isDisabled) {
+    if (isIdle) {
         console.log(pendingEncodedPackets.getSize());
         self.postMessage({
             action: "currentTime",
@@ -242,8 +251,22 @@ function calculateTimeUntilNextFrame(timestamp: number): number {
  * Dequeues a frame and renders it when the current time reaches the timestamp.
  */
 async function renderAnimationFrame(): Promise<void> {
-    frameUnderflow = pendingFrames.getSize() == 0;
-    if (frameUnderflow || paused) return;
+    if (!underflowLatch) {
+        underflowLatch = true;
+        self.postMessage({
+            action: "flowchange",
+            flowing: true,
+        });
+    }
+    frameUnderflow = pendingFrames.isEmpty();
+    if (frameUnderflow && chunkUnderflow) {
+        underflowLatch = false;
+        self.postMessage({
+            action: "flowchange",
+            flowing: false,
+        });
+    }
+    if (paused || frameUnderflow) return;
 
     const frame = pendingFrames.dequeue();
 

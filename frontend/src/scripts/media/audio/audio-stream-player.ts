@@ -9,10 +9,11 @@ import {
     AudioTimeContext,
     BufferHealthManager,
 } from "../buffer-health-manager";
+import { MediaState, type MediaPlayer } from "../media-player";
 import type { ChanneledAudioBuffer } from "./AudioTypes";
 import { AudioStreamSocket } from "./audio-stream-socket";
 
-export class AudioStreamPlayer {
+export class AudioStreamPlayer implements MediaPlayer {
     #audioCtx: AudioContext; // Created/Closed when this player starts/stops audio
     #analyzer: ShallowRef<AnalyserNode> = shallowRef(null);
     #gainNode: GainNode;
@@ -25,8 +26,10 @@ export class AudioStreamPlayer {
     #flushTimeoutId: NodeJS.Timeout;
     #sessionId: number; // used to prevent race conditions between cancel/starts
 
-    #paused: boolean;
+    #state: MediaState;
     #volume: number;
+
+    onStateChange: (state: MediaState) => void;
 
     constructor(socket: Socket, bitrate: Bitrate, volume: number) {
         decoder.handlers.onDecode = this.#onDecode.bind(this);
@@ -45,6 +48,7 @@ export class AudioStreamPlayer {
         stream.setOnResetCallback(this.#clearAudio.bind(this));
         this.#stream = stream;
     }
+    
 
     getAnalyzerReference() {
         return this.#analyzer;
@@ -65,6 +69,10 @@ export class AudioStreamPlayer {
 
     getServerDelay() {
         return this.#bufferHealthManager.getDelay();
+    }
+
+    getState(): MediaState {
+        return this.#state;
     }
 
     getTotalDuration() {
@@ -100,14 +108,14 @@ export class AudioStreamPlayer {
 
     pause() {
         if (this.#audioCtx) {
-            this.#paused = true;
+            this.#state = MediaState.Paused;
             this.#audioCtx.suspend();
         }
     }
 
     resume() {
         if (this.#audioCtx) {
-            this.#paused = false;
+            this.#state = MediaState.Playing;
             this.#audioCtx.resume();
         }
     }
@@ -119,7 +127,7 @@ export class AudioStreamPlayer {
 
     setVolume(volume: number) {
         this.#volume = volume;
-        if (this.#audioCtx !== null && this.#gainNode)
+        if (this.#audioCtx && this.#gainNode)
             this.#gainNode.gain.value = volume ** 1.5;
     }
 
@@ -153,11 +161,16 @@ export class AudioStreamPlayer {
     }
 
     async #decode(buffer: Uint8Array<ArrayBufferLike>) {
-        if (!this.#paused && this.#audioCtx.state == "suspended") {
+        if (this.#state != MediaState.Paused && this.#audioCtx.state == "suspended") {
             await this.#audioCtx.resume();
         }
         decoder.decodeAudio(buffer, this.#sessionId);
         clearTimeout(this.#flushTimeoutId);
+    }
+
+    #callOnStateChange() {
+        if (this.onStateChange)
+            this.onStateChange(this.#state)
     }
 
     // prevent race condition by checking sessionId
@@ -166,6 +179,10 @@ export class AudioStreamPlayer {
             if (!(this.#sessionId && this.#sessionId === event.sessionId)) {
                 logger.warn("race condition detected for closed session");
                 return;
+            }
+            if (this.#state == MediaState.Underflowing) {
+                this.#state = MediaState.Playing
+                this.#callOnStateChange();
             }
             this.#schedulePlayback(event.decoded);
         }
@@ -191,7 +208,10 @@ export class AudioStreamPlayer {
                 this.#bufferHealthManager.getStartedAt() +
                     this.#bufferHealthManager.getTotalTimeScheduled()
             ) {
+                console.log("audio underflow")
                 this.#audioCtx.suspend();
+                this.#state = MediaState.Underflowing
+                this.#callOnStateChange();
             }
         };
 

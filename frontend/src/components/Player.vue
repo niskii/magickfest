@@ -122,9 +122,9 @@ function handleFreeze() {
 
 function handleVisibilityChange() {
     if (document.hidden) {
-        videoStreamPlayer.value.setRendererDisabled(true);
+        videoStreamPlayer.value.setRendererIdle(true);
     } else {
-        videoStreamPlayer.value.setRendererDisabled(false);
+        videoStreamPlayer.value.setRendererIdle(false);
     }
 }
 
@@ -196,6 +196,8 @@ function playerClose() {
 
     audioStreamPlayer.value.close();
     audioStreamPlayer.value = null;
+    videoStreamPlayer.value.close();
+    videoStreamPlayer.value = null;
 }
 
 async function connect() {
